@@ -27,7 +27,7 @@ async fn main() {
 
 async fn start_broadcast()
 -> Result<Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>>, (StatusCode, String)> {
-    let (bc_tx, bc_rx) = broadcast::channel::<Option<u16>>(100);
+    let (bc_tx, _) = broadcast::channel::<Option<u16>>(100);
 
     let bc_rx = bc_tx.subscribe();
 
@@ -90,8 +90,10 @@ pub async fn stream_hr(tx: broadcast::Sender<Option<u16>>) -> Result<JoinHandle<
         .ok_or(anyhow!("HR characteristic not found"))?;
 
     device.subscribe(hr_char).await?;
+
     println!("Subscribed to heart rate notifications.\n");
 
+    let hr_char = hr_char.clone();
     let handle = tokio::spawn(async move {
         let mut stream = match device.notifications().await {
             Ok(s) => s,
@@ -112,6 +114,16 @@ pub async fn stream_hr(tx: broadcast::Sender<Option<u16>>) -> Result<JoinHandle<
                 Some(_) => {}  // different characteristic, ignore
                 None => break, // stream ended (device disconnected)
             }
+        }
+
+        println!("All receivers dropped, cleaning up BLE connection");
+        match device.unsubscribe(&hr_char).await {
+            Ok(()) => println!("Unsubscribed from heart rate notifications"),
+            Err(e) => eprintln!("Failed to unsubscribe: {e}"),
+        }
+        match device.disconnect().await {
+            Ok(()) => println!("Disconnected from device"),
+            Err(e) => eprintln!("Failed to disconnect: {e}"),
         }
     });
 
